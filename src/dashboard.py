@@ -81,8 +81,8 @@ def main() -> None:
         # in `labels` and must not be added to any field table or the dictionary.
         chosen = st.selectbox(
             "Colour precincts by",
-            [settings.ALL_PRECINCTS_VIEW_LABEL]
-            + [labels[f] for f in settings.CHOROPLETH_FIELDS],
+            [labels[f] for f in settings.CHOROPLETH_FIELDS]
+            + [settings.ALL_PRECINCTS_VIEW_LABEL],
             index=0,
         )
         # None is the sentinel for the uniform view.  Without the guard the lookup
