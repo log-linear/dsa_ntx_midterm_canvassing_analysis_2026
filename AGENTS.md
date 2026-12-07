@@ -30,7 +30,7 @@ Precinct-level canvassing, election, and demographic analysis for Dallas County:
 
 - Read constants attribute-style (`settings.TOOLTIP_FIELDS`), never `from settings import X`: the suite rebinds them and a copied name makes the check pass vacuously. The builders' `OUT`/`IN_CSV` module globals are the deliberate exception — `main()` reads them at call time and that is the suite's rebind surface.
 - Guard shipped behaviour in `tests/`, not with module-level `assert`s in `src/` (there are none). But a guard must sit **above** the `:454` abort to be live — one that only runs below it enforces nothing.
-- Field labels and descriptions are authored in `src/build_data_dictionary.py` (`MANUAL`, then `READABLE_OVERRIDES`) and regenerated; `src/dashboard.py` holds none of them (only widget chrome like `"Colour precincts by"`). To change what the UI says about a field, edit the generator, never the CSV or the app.
+- Field labels and descriptions are authored in `src/build_data_dictionary.py` (`MANUAL`, then `READABLE_OVERRIDES`) and regenerated; `src/dashboard.py` holds none of them (only widget chrome like `"Color precincts by"`). To change what the UI says about a field, edit the generator, never the CSV or the app.
 - Descriptions are plain definitions: no formula prose, no typed-in row counts. `reconcile()` owns every count.
 - Shares are fractions in 0-1 throughout, including `2024_prop_r_for` and `2024_prop_u_against` — result shares, not vote counts.
 - One row is one precinct, but its demographic columns describe the surviving census VTD, not the precinct: the DFS export's smallest geography is the VTD. Never sum `share_of_county_precinct` expecting 1.0.

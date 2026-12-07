@@ -849,7 +849,7 @@ assert [e.label for e in _at_f.sidebar.expander] == [settings.FILTER_EXPANDER_LA
 ]
 assert len(_at_f.sidebar.slider) == len(filter_bounds) == 32, len(_at_f.sidebar.slider)
 assert list(_at_f.sidebar.multiselect) and list(_at_f.sidebar.selectbox)
-assert [b.label for b in _at_f.sidebar.selectbox] == ["Colour precincts by"], [
+assert [b.label for b in _at_f.sidebar.selectbox] == ["Color precincts by"], [
     b.label for b in _at_f.sidebar.selectbox
 ]
 assert [b.label for b in _at_f.sidebar.multiselect] == [settings.DISTRICT_SELECTOR_LABEL], [
@@ -1609,7 +1609,7 @@ _view_label = settings.ALL_PRECINCTS_VIEW_LABEL
 # dead region defines (AGENTS.md: a guard below the abort enforces nothing).
 choropleth_labels = [data_layer.label_for(dictionary, f) for f in settings.CHOROPLETH_FIELDS]
 _option_labels = [s.label for s in _at_f.sidebar.selectbox]
-assert _option_labels == ["Colour precincts by"], _option_labels
+assert _option_labels == ["Color precincts by"], _option_labels
 assert len(_at_f.sidebar.selectbox) == 1, "a second colour widget appeared"
 _colorbox = _at_f.sidebar.selectbox[0]
 assert list(_colorbox.options) == [_view_label] + choropleth_labels, list(_colorbox.options)
@@ -2020,7 +2020,7 @@ assert len(_at_ov.selectbox) == 2, [_s.label for _s in _at_ov.selectbox]
 # reopened, so AppTest lists it first: asserted by label, never by index.
 assert "Precinct (research extract only)" in [s.label for s in _at_ov.selectbox], [
     s.label for s in _at_ov.selectbox]
-assert "Colour precincts by" in [s.label for s in _at_ov.selectbox], [
+assert "Color precincts by" in [s.label for s in _at_ov.selectbox], [
     s.label for s in _at_ov.selectbox]
 assert len(_at_ov.dataframe) == 2, "the joined panels stopped rendering offline"
 ok("matrix: layer unreachable in the new default view -> one st.error, picker, no map, no legend")
@@ -3517,7 +3517,7 @@ def panel_captions(at):
 at = run_app()
 choropleth_labels = [data_layer.label_for(dictionary, f) for f in settings.CHOROPLETH_FIELDS]
 side = at.selectbox[0]
-assert side.label == "Colour precincts by", side.label
+assert side.label == "Color precincts by", side.label
 # Amended by the "All Precincts" plan: the view is option 0 and the selection on
 # load, with every metric behind it in table order.  DEFAULT_CHOROPLETH is unchanged
 # as the fallback metric -- it is option 1 here, not option 0.
@@ -3621,7 +3621,7 @@ ok("AC4: detail_panel_fields is still 17 over 820 rows, NO_DATA_FIELDS still 9",
 # lost its question mark because it is no longer a yes/no question, and the
 # options are the district numbers themselves.  Asserted on the emitted widgets,
 # so a multiselect nobody rendered cannot pass.
-assert [b.label for b in at.selectbox] == ["Colour precincts by"], [
+assert [b.label for b in at.selectbox] == ["Color precincts by"], [
     b.label for b in at.selectbox
 ]
 # Amended by the "All Precincts" plan: the same single widget now offers the view as

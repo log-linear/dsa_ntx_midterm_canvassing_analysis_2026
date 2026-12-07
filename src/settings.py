@@ -371,7 +371,7 @@ DISTRICT_SELECTOR_LABEL = "Dallas Council Districts"
 # With no choice made the menu reads as an empty box, which does not say "the map
 # has no overlay".  This caption is what makes the empty state legible.
 DISTRICT_NONE_HINT = "No districts selected -- no boundaries on the map."
-DEFAULT_DISTRICT_SELECTION = ["1", "2", "5", "9"]
+DEFAULT_DISTRICT_SELECTION = ["1", "5", "9"]
 
 # ---------------------------------------------------------------------------
 # The sidebar's range filters.  Three chrome strings and nothing else: which

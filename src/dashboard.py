@@ -80,7 +80,7 @@ def main() -> None:
         # CHOROPLETH_FIELDS (it is a view, not a column), so it cannot be looked up
         # in `labels` and must not be added to any field table or the dictionary.
         chosen = st.selectbox(
-            "Colour precincts by",
+            "Color precincts by",
             [labels[f] for f in settings.CHOROPLETH_FIELDS]
             + [settings.ALL_PRECINCTS_VIEW_LABEL],
             index=0,
@@ -127,7 +127,7 @@ def main() -> None:
 
     # Reopening the sidebar rather than building the menu in the block above:
     # Streamlit collects sidebar elements in call order, so this still lands
-    # directly beneath "Colour precincts by", but the district option request now
+    # directly beneath "Color precincts by", but the district option request now
     # sits on this side of the precinct-layer guard.  On the offline path the
     # function has already returned, so a dead precinct service still means zero
     # council requests of any size -- not even the cheap one.
@@ -160,7 +160,7 @@ def main() -> None:
         # The range filters sit below the district menu in their own expander, so
         # the widgets the suite asserts on above -- the colour selectbox and the
         # district multiselect -- keep their order and nothing lands before
-        # "Colour precincts by".  `filter_sliders` owns the block: it drops each
+        # "Color precincts by".  `filter_sliders` owns the block: it drops each
         # field's stale persisted value before creating that slider, renders one
         # slider per field `filter_bounds` could bound, and closes with reset.
         # Bounds come from the extract, so no range here is a typed-in 0-1 and the
