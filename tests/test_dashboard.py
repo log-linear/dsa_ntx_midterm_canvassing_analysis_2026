@@ -849,7 +849,7 @@ assert [e.label for e in _at_f.sidebar.expander] == [settings.FILTER_EXPANDER_LA
 ]
 assert len(_at_f.sidebar.slider) == len(filter_bounds) == 32, len(_at_f.sidebar.slider)
 assert list(_at_f.sidebar.multiselect) and list(_at_f.sidebar.selectbox)
-assert [b.label for b in _at_f.sidebar.selectbox] == ["Colour precincts by"], [
+assert [b.label for b in _at_f.sidebar.selectbox] == ["Color precincts by"], [
     b.label for b in _at_f.sidebar.selectbox
 ]
 assert [b.label for b in _at_f.sidebar.multiselect] == [settings.DISTRICT_SELECTOR_LABEL], [
@@ -1603,13 +1603,225 @@ def _pl(deck):
     return next(l for l in json.loads(deck.to_json())["layers"] if l["id"] == settings.LAYER_ID)
 
 
+# ===========================================================================
+# the hover card's metric line: label, value, and the transport that ships them
+# ===========================================================================
+# All of this sits ABOVE the abort below on purpose (AGENTS.md: a guard written
+# under the abort enforces nothing while looking like coverage).  The tooltip has
+# been the source of four shipped defects, and the last one survived precisely
+# because every check proved the Python string instead of the payload the browser
+# read -- so each claim below is pinned twice: once on `tooltip_template`'s output,
+# once on the Deck actually handed to st.pydeck_chart.  Imported here rather than
+# relying on the copies at :1717 / :2281, both of which sit under the abort.
+from streamlit.elements.deck_gl_json_chart import _get_pydeck_tooltip as _hover_tip  # noqa: E402
+
+_METRIC_LINE = "Click to show precinct demographics and electoral metrics below"
+# The metric the FRESH render is coloured by, read off the emitted widget rather than
+# assumed: commit 7033eb3 moved "All Precincts" to the end of the option list while
+# `index=0` stayed, so the default selection is a metric -- which is exactly why the
+# hover card cannot be built from DEFAULT_CHOROPLETH or from any remembered value.
+_fresh_label = _at_f.selectbox[0].value
+_fresh_field = next(
+    f for f in settings.CHOROPLETH_FIELDS
+    if data_layer.label_for(dictionary, f) == _fresh_label
+)
+
+# --- template shape ---------------------------------------------------------
+_metric_tip = data_layer.tooltip_template(dictionary, field=_fresh_field)
+_view_tip = data_layer.tooltip_template(dictionary, field=None)
+_plain_tip = data_layer.tooltip_template(dictionary)
+_lines = _metric_tip.split("\n")
+assert _lines[0] == f"Precinct {{{settings.JOIN_LAYER_KEY}}}", _lines[0]
+# Label is Python-interpolated (it names the selection, not the precinct), the value
+# is the `{__metric}` token (it names the hovered polygon).  A `{}` wrapped label
+# would be an unresolved token and render as its own braces.
+assert _lines[1] == f"{_fresh_label}: {{{data_layer.METRIC_KEY}}}", _lines[1]
+assert _lines[2] == _METRIC_LINE, _lines[2]
+assert _lines[3:] == [
+    f"{data_layer.label_for(dictionary, f)}: {{v_{f}}}" for f in settings.TOOLTIP_FIELDS
+], _lines[3:]
+assert _metric_tip.count("\n") == len(settings.TOOLTIP_FIELDS) + 2, _metric_tip
+# The tokens the frontend substitutes, in order.  `__metric` joins the `v_` set only
+# for a metric; the "All Precincts" view must ask for nothing it cannot answer.
+assert re.findall(r"\{([^{}]+)\}", _metric_tip) == [
+    settings.JOIN_LAYER_KEY, data_layer.METRIC_KEY
+] + ["v_" + f for f in settings.TOOLTIP_FIELDS], _metric_tip
+assert re.findall(r"\{([^{}]+)\}", _view_tip) == [
+    settings.JOIN_LAYER_KEY
+] + ["v_" + f for f in settings.TOOLTIP_FIELDS], _view_tip
+# No `field` argument at all is today's call signature, and it must stay the uniform
+# card rather than silently naming DEFAULT_CHOROPLETH: a template that defaulted to a
+# metric would claim a figure the flat-grey map is not drawing.
+assert _plain_tip == _view_tip, "the metric line became a default, not a choice"
+assert settings.ALL_PRECINCTS_VIEW_LABEL in _view_tip
+assert settings.ALL_PRECINCTS_VIEW_LABEL not in _metric_tip
+assert data_layer.METRIC_KEY not in _view_tip, "the uniform view still asks for a value"
+# The view's own line sits where the metric line sits, so the card keeps three
+# leading lines either way.
+assert _view_tip.split("\n")[:3] == [
+    f"Precinct {{{settings.JOIN_LAYER_KEY}}}", settings.ALL_PRECINCTS_VIEW_LABEL, _METRIC_LINE
+], _view_tip.split("\n")[:3]
+# Never a raw field name on the card, and never the sentinel key either.
+_visible_text = re.sub(r"\{[^{}]+\}", "", _metric_tip)
+for _f in settings.CHOROPLETH_FIELDS + settings.TOOLTIP_FIELDS:
+    assert _f not in _visible_text, _f
+assert data_layer.METRIC_KEY not in _visible_text
+ok("tooltip names the metric above the click prompt; the view names itself",
+   f"{len(_lines)} lines, {_fresh_label!r}")
+
+# --- the value behind `{__metric}` ------------------------------------------
+# Decided per field from the extract, exactly like `decorate` does, and recomputed
+# here independently -- reading the answer back off the same function would only
+# prove the two calls agree with each other.
+def _want_metric(field, code):
+    dom = data_layer.field_domain(rows, field)
+    val = data_layer.to_float(index[code].get(field)) if code in index else None
+    return data_layer.format_value(val, fraction=data_layer.domain_is_share(dom))
+
+
+_probe = [_polygon("1046"), _polygon("30A4")]
+_valued_code = next(
+    r[settings.JOIN_CSV_KEY].strip() for r in rows
+    if (r.get(settings.JOIN_CSV_KEY) or "").strip()
+    and data_layer.to_float(r.get(settings.DEFAULT_CHOROPLETH)) is not None
+)
+_blank_code = next(
+    r[settings.JOIN_CSV_KEY].strip() for r in rows
+    if (r.get(settings.JOIN_CSV_KEY) or "").strip()
+    and data_layer.to_float(r.get(settings.DEFAULT_CHOROPLETH)) is None
+)
+_probe += [_polygon(_valued_code), _polygon(_blank_code)]
+_by_metric = {
+    str(r[settings.JOIN_LAYER_KEY]).strip(): r
+    for r in data_layer.decorate(_probe, rows, settings.DEFAULT_CHOROPLETH)
+}
+assert _by_metric["1046"][data_layer.METRIC_KEY] == _want_metric(
+    settings.DEFAULT_CHOROPLETH, "1046"), _by_metric["1046"][data_layer.METRIC_KEY]
+# 1046's canvass cells are blank, so the em-dash it gets here is the blank case, and
+# `_valued_code` below is the one that has to come back as a percent.
+assert _by_metric["1046"][data_layer.METRIC_KEY] == settings.NO_DATA_TEXT, (
+    _by_metric["1046"][data_layer.METRIC_KEY])
+assert _by_metric[_valued_code][data_layer.METRIC_KEY].endswith("%"), (
+    "a share field reached the card as a raw count: "
+    + _by_metric[_valued_code][data_layer.METRIC_KEY])
+# A polygon the crosswalk cannot attribute has no row, so it gets the same em-dash
+# the tooltip's other figures use -- not "0", which would read as a recorded zero.
+assert _by_metric["30A4"]["__matched"] is False
+assert _by_metric["30A4"][data_layer.METRIC_KEY] == settings.NO_DATA_TEXT, (
+    _by_metric["30A4"][data_layer.METRIC_KEY])
+# A row that exists but left the cell blank is blank too, never a zero.
+assert _blank_code in index and _by_metric[_blank_code]["__matched"] is True
+assert _by_metric[_blank_code][data_layer.METRIC_KEY] == settings.NO_DATA_TEXT, (
+    _by_metric[_blank_code][data_layer.METRIC_KEY])
+# Counts stay counts on this line as well, and -- the reason the value rides on
+# `__metric` instead of the `v_` keys -- a field that is NOT in TOOLTIP_FIELDS still
+# gets a value here.  `decorate` writes no `v_median_age`, so a `{v_<field>}` token
+# would have rendered its own name on the card for any field the hover list dropped.
+_count_field = next(
+    f for f in data_layer.FILTER_FIELDS
+    if f not in settings.TOOLTIP_FIELDS
+    and not data_layer.domain_is_share(data_layer.field_domain(rows, f))
+    and any(
+        (r.get(settings.JOIN_CSV_KEY) or "").strip()
+        and data_layer.to_float(r.get(f)) is not None for r in rows
+    )
+)
+_count_code = next(
+    r[settings.JOIN_CSV_KEY].strip() for r in rows
+    if (r.get(settings.JOIN_CSV_KEY) or "").strip()
+    and data_layer.to_float(r.get(_count_field)) is not None
+)
+assert "v_" + _count_field not in data_layer.decorate(
+    [_polygon(_count_code)], rows, _count_field
+)[0], _count_field
+_by_count = {
+    str(r[settings.JOIN_LAYER_KEY]).strip(): r
+    for r in data_layer.decorate([_polygon(_count_code)], rows, _count_field)
+}
+assert _by_count[_count_code][data_layer.METRIC_KEY] == _want_metric(
+    _count_field, _count_code), _by_count[_count_code][data_layer.METRIC_KEY]
+assert "%" not in _by_count[_count_code][data_layer.METRIC_KEY], (
+    _by_count[_count_code][data_layer.METRIC_KEY])
+assert _by_count[_count_code][data_layer.METRIC_KEY] != settings.NO_DATA_TEXT
+# Both views hand deck.gl the SAME record keys: `__metric` is blank in the uniform
+# view, never absent -- a key present on one mode's records and missing from the
+# other's is the shape class that produced the ragged-alpha bug.
+_uniform_probe = data_layer.decorate(_probe, rows, None)
+assert {data_layer.METRIC_KEY} <= set(_uniform_probe[0]), sorted(_uniform_probe[0])[:8]
+assert all(r[data_layer.METRIC_KEY] == "" for r in _uniform_probe), _uniform_probe
+assert set(_uniform_probe[0]) == set(_by_metric["1046"]), (
+    sorted(set(_uniform_probe[0]) ^ set(_by_metric["1046"])))
+ok("{__metric} formats by the field's own range; blank, unmatched and no-row all "
+   "read as no-data", f"{_count_field} @{_count_code} -> "
+   f"{_by_count[_count_code][data_layer.METRIC_KEY]}")
+
+# --- the payload the browser actually receives ------------------------------
+# Same channel as above, now on the deck the app emitted.  `_decks_f[0]` is the
+# default render, so its card must name whatever the selectbox says -- not a metric
+# remembered from a previous build.
+_fresh_tip = _hover_tip(_decks_f[0])
+assert isinstance(_fresh_tip, dict), f"tooltip never reaches Streamlit: {_fresh_tip!r}"
+assert "html" not in _fresh_tip, "html goes through innerHTML; this text must not"
+assert _fresh_tip["text"] == _metric_tip, (_fresh_tip["text"][:80], _metric_tip[:80])
+assert _fresh_label in _fresh_tip["text"], _fresh_tip["text"]
+_fresh_layer = _pl(_decks_f[0])
+for _tok in re.findall(r"\{([^{}]+)\}", _fresh_tip["text"]):
+    assert all(_tok in r for r in _fresh_layer["data"]), (
+        f"{_tok} unresolved on a drawn record, so it renders as its own name")
+assert any(r[data_layer.METRIC_KEY] not in ("", settings.NO_DATA_TEXT)
+           for r in _fresh_layer["data"]), "no drawn precinct carried a metric value"
+ok("fresh deck ships the metric line on Streamlit's tooltip channel, tokens resolve",
+   f"{len(_fresh_layer['data'])} records, {_fresh_label!r}")
+
+# Switch to "All Precincts" and back: the card's metric line follows the map in both
+# directions, and no run ships a `{__metric}` token the records cannot answer.
+_view_at, _view_decks = render_views(chosen=settings.ALL_PRECINCTS_VIEW_LABEL)
+assert not _view_at.exception, [str(e.value) for e in _view_at.exception]
+_view_sent = _hover_tip(_view_decks[-1])
+assert _view_sent["text"] == _view_tip, _view_sent["text"][:80]
+assert settings.ALL_PRECINCTS_VIEW_LABEL in _view_sent["text"]
+assert data_layer.METRIC_KEY not in _view_sent["text"]
+assert all(data_layer.METRIC_KEY in r for r in _pl(_view_decks[-1])["data"])
+# Back to a metric on the same session, so this is the switch row rather than a
+# second fresh load: the card regains the line and the label changes with it.
+_back_at, _back_decks = render_views(
+    chosen=settings.ALL_PRECINCTS_VIEW_LABEL, back_to=_fresh_label)
+assert not _back_at.exception, [str(e.value) for e in _back_at.exception]
+_back_sent = _hover_tip(_back_decks[-1])["text"]
+assert _back_sent == data_layer.tooltip_template(dictionary, field=_fresh_field), _back_sent[:80]
+# Index 1 is the "All Precincts" render of that session.  Tested on the metric LINE,
+# not on the label: every colourable field is also a hover field, so the label still
+# appears further down the card as one of TOOLTIP_FIELDS' rows -- what must go away is
+# the `{__metric}` substitution.
+assert data_layer.METRIC_KEY not in _hover_tip(_back_decks[1])["text"], (
+    "the uniform view's card still substitutes a metric value")
+assert _hover_tip(_back_decks[1])["text"].split("\n")[1] == settings.ALL_PRECINCTS_VIEW_LABEL
+# A THIRD selection, so the line is proven to move rather than to be hardcoded to
+# whichever field the fresh load happened to land on.
+_other_field = next(f for f in settings.CHOROPLETH_FIELDS if f != _fresh_field)
+_other_label = data_layer.label_for(dictionary, _other_field)
+_other_at, _other_decks = render_views(chosen=_other_label)
+assert not _other_at.exception, [str(e.value) for e in _other_at.exception]
+_other_sent = _hover_tip(_other_decks[-1])
+assert _other_sent["text"] == data_layer.tooltip_template(dictionary, field=_other_field)
+assert _other_sent["text"].split("\n")[1] == f"{_other_label}: {{{data_layer.METRIC_KEY}}}"
+assert _other_sent["text"].count(data_layer.METRIC_KEY) == 1, "two metric lines on one card"
+# Asserted on the metric line rather than on the old label's absence: every colourable
+# field is also a hover field today, so the previous metric legitimately still has its
+# own TOOLTIP_FIELDS row further down the card.
+assert _other_sent["text"].split("\n")[1] != _metric_tip.split("\n")[1]
+for _tok in re.findall(r"\{([^{}]+)\}", _other_sent["text"]):
+    assert all(_tok in r for r in _pl(_other_decks[-1])["data"]), _tok
+ok("the card follows the selection: metric -> view -> metric -> another metric",
+   f"{_other_label!r} carries {data_layer.METRIC_KEY}")
+
 # --- the option list: one selectbox, the view at index 0, every metric behind it
 _view_label = settings.ALL_PRECINCTS_VIEW_LABEL
 # Bound here as well as below the abort: this block must not depend on anything the
 # dead region defines (AGENTS.md: a guard below the abort enforces nothing).
 choropleth_labels = [data_layer.label_for(dictionary, f) for f in settings.CHOROPLETH_FIELDS]
 _option_labels = [s.label for s in _at_f.sidebar.selectbox]
-assert _option_labels == ["Colour precincts by"], _option_labels
+assert _option_labels == ["Color precincts by"], _option_labels
 assert len(_at_f.sidebar.selectbox) == 1, "a second colour widget appeared"
 _colorbox = _at_f.sidebar.selectbox[0]
 assert list(_colorbox.options) == [_view_label] + choropleth_labels, list(_colorbox.options)
@@ -2020,7 +2232,7 @@ assert len(_at_ov.selectbox) == 2, [_s.label for _s in _at_ov.selectbox]
 # reopened, so AppTest lists it first: asserted by label, never by index.
 assert "Precinct (research extract only)" in [s.label for s in _at_ov.selectbox], [
     s.label for s in _at_ov.selectbox]
-assert "Colour precincts by" in [s.label for s in _at_ov.selectbox], [
+assert "Color precincts by" in [s.label for s in _at_ov.selectbox], [
     s.label for s in _at_ov.selectbox]
 assert len(_at_ov.dataframe) == 2, "the joined panels stopped rendering offline"
 ok("matrix: layer unreachable in the new default view -> one st.error, picker, no map, no legend")
@@ -3517,7 +3729,7 @@ def panel_captions(at):
 at = run_app()
 choropleth_labels = [data_layer.label_for(dictionary, f) for f in settings.CHOROPLETH_FIELDS]
 side = at.selectbox[0]
-assert side.label == "Colour precincts by", side.label
+assert side.label == "Color precincts by", side.label
 # Amended by the "All Precincts" plan: the view is option 0 and the selection on
 # load, with every metric behind it in table order.  DEFAULT_CHOROPLETH is unchanged
 # as the fallback metric -- it is option 1 here, not option 0.
@@ -3621,7 +3833,7 @@ ok("AC4: detail_panel_fields is still 17 over 820 rows, NO_DATA_FIELDS still 9",
 # lost its question mark because it is no longer a yes/no question, and the
 # options are the district numbers themselves.  Asserted on the emitted widgets,
 # so a multiselect nobody rendered cannot pass.
-assert [b.label for b in at.selectbox] == ["Colour precincts by"], [
+assert [b.label for b in at.selectbox] == ["Color precincts by"], [
     b.label for b in at.selectbox
 ]
 # Amended by the "All Precincts" plan: the same single widget now offers the view as

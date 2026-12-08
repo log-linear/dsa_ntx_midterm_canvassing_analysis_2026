@@ -21,6 +21,11 @@ from typing import Any
 
 import settings
 
+# The record key carrying the metric the map is coloured by, so the hover card can name
+# its value.  Like `__rings`/`__color`/`__matched` it is a record attribute owned by the
+# layer rather than a column, hence defined here and not in `settings`.
+METRIC_KEY = "__metric"
+
 # ---------------------------------------------------------------------------
 # pure data layer -- importable with no Streamlit run context
 # ---------------------------------------------------------------------------
@@ -187,9 +192,12 @@ def color_scale(value: float | None, domain: tuple[float, float] | None) -> list
 
 
 def tooltip_template(
-    dictionary: dict[str, dict[str, str]], prefix: str = "v_"
+    dictionary: dict[str, dict[str, str]],
+    prefix: str = "v_",
+    field: str | None = None,
 ) -> str:
-    """The hover tooltip as a `{token}` template, one line per metric.
+    """The hover tooltip as a `{token}` template: precinct, the metric on the map,
+    the click prompt, then one line per metric.
 
     A DIFFERENT mechanism from the `@@=` layer props: st.pydeck_chart has no
     tooltip argument and ignores deck.gl's layer-level `tooltip`, so this text
@@ -197,10 +205,33 @@ def tooltip_template(
     every `{token}` for the picked record's value.  Tokens therefore have to name
     keys `decorate` actually writes.  The result lands in the tooltip element's
     innerText, so `\\n` breaks a line and no markup is involved.
+
+    `field` is the sentinel `main()` hands `decorate` for the colour-ramp choice, and it has
+    to arrive as an argument rather than be re-derived here: the map's metric lives in the
+    selectbox's session state, so a template that ignored it would name a metric the ramp is
+    not drawing.  Its label sits above the click prompt so the figure reads next to the
+    precinct id, and it rides on `METRIC_KEY` rather than the `v_` namespace -- see below.
+    None is the "All Precincts" view, which shows no metric: that line names the view instead,
+    the same text `main()` titles the page with, since a blank or a dash there would advertise
+    a figure the map does not have.  A field added to `CHOROPLETH_FIELDS` is therefore a field
+    the tooltip has to be able to name, but it need not also sit in `TOOLTIP_FIELDS`.
     """
-    lines = [f"Precinct {{{settings.JOIN_LAYER_KEY}}}", "Click to show precinct demographics and electoral metrics below"]
-    for field in settings.TOOLTIP_FIELDS:
-        lines.append(f"{label_for(dictionary, field)}: {{{prefix}{field}}}")
+    lines = [f"Precinct {{{settings.JOIN_LAYER_KEY}}}"]
+    if field is None:
+        # No label colon: there is no value to follow one.  The view names itself, which is
+        # the same text `main()` titles the page with.
+        lines.append(settings.ALL_PRECINCTS_VIEW_LABEL)
+    else:
+        # `__metric` rather than `v_<field>`: the line has to resolve whether or not the
+        # colourable field is also a hover field, and `decorate` writes this key for exactly
+        # the field it was given.  Reusing the `v_` namespace would put the metric line back
+        # on `TOOLTIP_FIELDS` for the one value the map is already showing.  The label is
+        # Python-interpolated -- it names the selection, not the precinct -- and sits outside
+        # the braces because the frontend substitutes a whole `{token}`, not a substring.
+        lines.append(f"{label_for(dictionary, field)}: {{{METRIC_KEY}}}")
+    lines.append("Click to show precinct demographics and electoral metrics below")
+    for shown in settings.TOOLTIP_FIELDS:
+        lines.append(f"{label_for(dictionary, shown)}: {{{prefix}{shown}}}")
     return "\n".join(lines)
 
 
@@ -406,6 +437,13 @@ def decorate(
     # 791 polygons do not each re-scan all 820 rows.  Scoped to TOOLTIP_FIELDS: the
     # results panel computes its own from RESULTS_PANEL_FIELDS.
     tooltip_fractions = fraction_flags(rows, settings.TOOLTIP_FIELDS)
+    # The metric field's own share/count decision, off the `domain` already read above
+    # rather than a second `field_domain` scan: 791 polygons must not re-walk 820 rows.
+    # Kept out of `tooltip_fractions` because a colourable field need not be a hover field
+    # -- the two lists are editable apart, and this value still has to format correctly.
+    # A colourable field with no values at all answers False here, and its value is None,
+    # so `format_value` returns the em-dash either way.
+    metric_fraction = domain_is_share(domain)
     records = []
     for feature in features:
         geometry = feature.get("geometry") or {}
@@ -423,6 +461,21 @@ def decorate(
                 None if row is None else to_float(row.get(field)), domain
             )
         record["__matched"] = row is not None
+        # The value the map is coloured by, pre-formatted, for the hover card's
+        # metric line.  Blank rather than an em-dash when there is no metric at all
+        # (the uniform view), because the template writes no `{__metric}` token there
+        # and the key exists
+        # only to keep the record shape identical between the two views -- deck.gl sizes an
+        # attribute from the first record it sees.  A precinct with no CSV row gets the same
+        # em-dash `format_value(None)` hands the tooltip's other values.
+        record[METRIC_KEY] = (
+            ""
+            if field is None
+            else format_value(
+                None if row is None else to_float(row.get(field)),
+                fraction=metric_fraction,
+            )
+        )
         # The `v_` keys are the tooltip's data, so they follow TOOLTIP_FIELDS --
         # NOT CHOROPLETH_FIELDS, which only decides what you can colour by.  The
         # template emits `{v_<field>}` for every TOOLTIP_FIELDS entry and nothing

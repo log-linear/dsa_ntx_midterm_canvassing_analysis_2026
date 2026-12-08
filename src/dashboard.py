@@ -6,8 +6,10 @@ basemap, joins data/precinct_data.csv onto each polygon on `NewPrcnt` <->
 side-by-side detail panels: `Precinct results` (RESULTS_PANEL_FIELDS) and
 `Precinct Demographics (estimated)` (DETAIL_FIELDS, narrowed to the populated
 ones).  Hovering shows TOOLTIP_FIELDS, which is its own list: the panel and the
-tooltip are adjusted independently.  Every metric is labelled with its
-`readable_name` from data/data_dictionary.csv -- never the raw field name.
+tooltip are adjusted independently.  The hover card leads with the precinct, the
+metric the map is coloured by and that metric's value for the hovered precinct, and
+the click prompt.  Every metric is labelled with its `readable_name` from
+data/data_dictionary.csv -- never the raw field name.
 
 The colour selectbox opens on "All Precincts" (`ALL_PRECINCTS_VIEW_LABEL`), which
 paints every displayed polygon one flat grey at FILL_ALPHA with a layer-wide white
@@ -63,7 +65,9 @@ def main() -> None:
         for f in settings.CHOROPLETH_FIELDS + settings.DETAIL_FIELDS + settings.TOOLTIP_FIELDS
         + settings.RESULTS_PANEL_FIELDS
     }
-    tooltip = data_layer.tooltip_template(dictionary)
+    # The hover card is NOT built here.  It names the metric the map is coloured by, so it
+    # waits for `field` below; building it beside `labels` would have it describe
+    # DEFAULT_CHOROPLETH on a rerun that shows a different metric.
     panel_fields = data_layer.detail_panel_fields(rows)
     # The results panel's own share/count decisions, over its own field list. The
     # hover card computes TOOLTIP_FIELDS' inside `decorate`; two lists, two calls,
@@ -80,7 +84,7 @@ def main() -> None:
         # CHOROPLETH_FIELDS (it is a view, not a column), so it cannot be looked up
         # in `labels` and must not be added to any field table or the dictionary.
         chosen = st.selectbox(
-            "Colour precincts by",
+            "Color precincts by",
             [labels[f] for f in settings.CHOROPLETH_FIELDS]
             + [settings.ALL_PRECINCTS_VIEW_LABEL],
             index=0,
@@ -93,6 +97,12 @@ def main() -> None:
             if chosen == settings.ALL_PRECINCTS_VIEW_LABEL
             else next(f for f in settings.CHOROPLETH_FIELDS if labels[f] == chosen)
         )
+        # Built here, once `field` exists, and not beside `labels` above: the hover card names
+        # the metric the ramp is drawing, so a template made before the selectbox would say
+        # DEFAULT_CHOROPLETH on every rerun that shows another field.  It is the same `field`
+        # `decorate` receives below, which is what writes the `{__metric}` value this reads --
+        # one selection, two consumers, no chance for the label and the figure to disagree.
+        tooltip = data_layer.tooltip_template(dictionary, field=field)
         # The district menu is NOT created here.  st.sidebar elements are laid out
         # in call order, so it is added below -- after the precinct layer is known
         # good -- and still lands directly beneath this selectbox.  It has to be
@@ -127,7 +137,7 @@ def main() -> None:
 
     # Reopening the sidebar rather than building the menu in the block above:
     # Streamlit collects sidebar elements in call order, so this still lands
-    # directly beneath "Colour precincts by", but the district option request now
+    # directly beneath "Color precincts by", but the district option request now
     # sits on this side of the precinct-layer guard.  On the offline path the
     # function has already returned, so a dead precinct service still means zero
     # council requests of any size -- not even the cheap one.
@@ -160,7 +170,7 @@ def main() -> None:
         # The range filters sit below the district menu in their own expander, so
         # the widgets the suite asserts on above -- the colour selectbox and the
         # district multiselect -- keep their order and nothing lands before
-        # "Colour precincts by".  `filter_sliders` owns the block: it drops each
+        # "Color precincts by".  `filter_sliders` owns the block: it drops each
         # field's stale persisted value before creating that slider, renders one
         # slider per field `filter_bounds` could bound, and closes with reset.
         # Bounds come from the extract, so no range here is a typed-in 0-1 and the
